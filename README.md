@@ -39,4 +39,6 @@ The [Marketplace link and installation](https://github.com/DaFern/ha-contraction
 
 [Manual installation](docs/GUIDE.md#manual-installation) · [Dashboard card](docs/GUIDE.md#dashboard-card) · [Limits](docs/GUIDE.md#requirements-and-limitations) · [Privacy](docs/PRIVACY.md) · [Developer guide](docs/GUIDE.md#development-checks)
 
-[Optional support](https://buymeacoffee.com/Badger182) · [MIT licence](LICENSE)
+[Supporting the project](https://buymeacoffee.com/Badger182) is optional. All functionality remains available without it.
+
+[MIT licence](LICENSE)
