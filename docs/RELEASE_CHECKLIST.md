@@ -1,18 +1,24 @@
-# Public beta and catalog release checklist
+# Release checklist
 
-## 0.5.0 stable candidate — hold
+## 0.5.0 stable — 16 December 2026
 
 - [x] Based on published `v0.5.0b2` (`45e421a`). Reused the automation
       entities, Activity events, three starter blueprints and support footer.
 - [x] Updated runtime and npm versions; checked all four visible Android payloads.
 - [x] Local candidate source: 149 Python, 42 frontend, 48 Chromium cases;
       synthetic beta JSON recovery and `check_release.py --publish` passed.
-- [x] Two identical ZIP builds; see [candidate notes](releases/0.5.0.md).
-- [ ] Verify exact release commit in CI, including both native HA jobs,
-      hassfest and HACS validation. Beta CI is historical evidence only.
-- [ ] Complete isolated HA install, beta upgrade, full browser interaction,
-      process restart, offline/reconnect and physical Android action/icon checks.
-- [ ] Complete the outstanding reviews below before stable sign-off.
+- [x] Two identical ZIP builds; see [release notes](releases/0.5.0.md).
+- [x] [Runtime CI on c5690d8](https://github.com/DaFern/ha-contraction-tracker/actions/runs/49798811451)
+      passed both native HA targets, isolated tests, hassfest and HACS validation.
+- [x] [ZIP acceptance](https://github.com/DaFern/ha-contraction-tracker/actions/runs/49801400721)
+      passed all four clean-install and beta-upgrade scenarios on 2026.11.0 and
+      2026.11.3, including Chromium recording, restart and offline/reconnect.
+- [x] Owner separately confirmed physical Android acceptance and approved stable release.
+- [x] Reviewed Session permissions, store validation/readback, unload/reload
+      and entry-scoped deletion. Catalog submission remains separate.
+
+The final documentation commit must pass its own CI and reproduce the accepted
+ZIP before tagging. The sections below retain historical beta and catalog gates.
 
 ## Beta 0.5.0b2 preparation
 

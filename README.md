@@ -4,7 +4,7 @@ A calm, phone-first contraction logger for Home Assistant: one shared timer,
 actionable Android notifications and a compact app-style card with expandable
 patterns and history.
 
-**0.5.0 · stable release candidate.** See the
+**0.5.0 · stable release.** See the
 [release notes and verification limits](docs/releases/0.5.0.md).
 
 This integration is offered for public testing, with HACS/Marketplace distribution intended.
@@ -136,7 +136,7 @@ The approved repository is
 Release preparation and catalog submission are separate steps. Follow the
 [release checklist](docs/RELEASE_CHECKLIST.md) for the remaining checks.
 
-For a test installation:
+For a new installation:
 
 1. Back up Home Assistant.
 2. Download the source or release archive and copy only
