@@ -5,6 +5,8 @@ import json
 
 from .const import LONG_CONTRACTION_WARNING, STATIC_URL
 
+STATUS_ICON = "mdi:timer-outline"
+
 
 def build_notification(view, entry_id, path, public=False, title="Contraction Tracker"):
     tag = f"contraction_tracker_{entry_id}"
@@ -52,7 +54,7 @@ def build_notification(view, entry_id, path, public=False, title="Contraction Tr
     payload = {"title": title, "message": "\n".join(lines), "data": {
         "tag": tag, "channel": f"Contraction Tracker {entry_id[:8]}",
         "importance": "low", "priority": "high", "ttl": 0, "persistent": True,
-        "sticky": True, "alert_once": True, "notification_icon": "mdi:baby-face-outline",
+        "sticky": True, "alert_once": True, "notification_icon": STATUS_ICON,
         "icon_url": f"{STATIC_URL}/icon.png", "clickAction": path,
         "visibility": "public" if public else "private",
         "chronometer": not idle and (phase == "active" or view["e"] > 0),
@@ -67,6 +69,7 @@ def build_notification(view, entry_id, path, public=False, title="Contraction Tr
 def build_rating(view, entry_id, path):
     return {"title": "Choose contraction intensity", "message": "How strong did it feel?",
             "data": {"tag": f"contraction_tracker_rating_{entry_id}", "clickAction": path,
+                     "notification_icon": STATUS_ICON,
                      "channel": f"Contraction Tracker {entry_id[:8]}",
                      "actions": [{"action": f"CT|{entry_id}|{rating}|{view['k']}", "title": rating}
                                  for rating in ("Mild", "Moderate", "Strong")]}}
@@ -77,6 +80,7 @@ def build_warning(view, entry_id, path, public=False):
             "message": "No movement has been logged for at least an hour. This does not tell us whether the baby moved. "
                        "If movements reduce, stop or change, contact your midwife immediately; do not wait for a reminder.",
             "data": {"tag": f"contraction_tracker_movement_{entry_id}",
+                     "notification_icon": STATUS_ICON,
                      "channel": "Movement logging reminder", "visibility": "public" if public else "private",
                       "clickAction": path, "priority": "high", "ttl": 0}}
 
@@ -111,6 +115,7 @@ def build_long_warning(view, entry_id, path, public=False):
         "message": LONG_CONTRACTION_WARNING,
         "data": {
             "tag": long_warning_tag(view, entry_id),
+            "notification_icon": STATUS_ICON,
             "channel": "Contraction timer warnings",
             "importance": "high", "priority": "high", "ttl": 0,
             "visibility": "public" if public else "private",

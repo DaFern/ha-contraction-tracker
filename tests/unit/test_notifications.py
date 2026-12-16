@@ -18,6 +18,20 @@ class NotificationTests(unittest.TestCase):
     def test_bundled_icon_uses_no_external_hosts(self):
         self.assertTrue(self.payload()["data"]["icon_url"].startswith("/contraction_tracker_static/"))
 
+    def test_android_timer_icon_across_visible_notifications(self):
+        started = model.transition(self.state, "start", self.state["k"], 1000)
+        stopped = model.transition(started, "stop", started["k"], 1140)
+        active = model.snapshot(started, 1130)
+        args = ("test", "/contractions-test")
+        for payload in (
+            self.payload(started),
+            notifications.build_rating(model.snapshot(stopped, 1141), *args),
+            notifications.build_warning(active, *args),
+            notifications.build_long_warning(active, *args),
+        ):
+            with self.subTest(tag=payload["data"]["tag"]):
+                self.assertEqual(payload["data"]["notification_icon"], "mdi:timer-outline")
+
     def test_each_entry_has_independent_tags_and_revision_actions(self):
         left, right = self.payload(), self.payload(entry="second-entry")
         self.assertNotEqual(left["data"]["tag"], right["data"]["tag"])

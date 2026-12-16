@@ -4,8 +4,8 @@ A calm, phone-first contraction logger for Home Assistant: one shared timer,
 actionable Android notifications and a compact app-style card with expandable
 patterns and history.
 
-**0.5.0b2 · public beta prerelease.** See the
-[release notes and verification limits](docs/releases/0.5.0b2.md).
+**0.5.0 · stable release candidate.** See the
+[release notes and verification limits](docs/releases/0.5.0.md).
 
 This integration is offered for public testing, with HACS/Marketplace distribution intended.
 Its directory layout is compatible with those tools; catalog inclusion has not
@@ -99,7 +99,7 @@ No existing personal history was copied into this project.
 
 - Home Assistant **2026.11 or later** (uses the native `probatio` schemas).
 - Android Companion app for the intended persistent actionable notification
-  experience. iOS notification behaviour is not supported/tested in this beta.
+  experience. iOS notification behaviour is unsupported and untested.
 - Samsung/Android controls lock-screen cards, content visibility and whether a
   notification can be swiped away. The integration cannot override phone settings.
 - Actions are timestamped at **server receipt**, not the precise phone tap time.
@@ -122,14 +122,14 @@ No existing personal history was copied into this project.
 - Up to 10,000 completed records per entry. At the limit a new contraction cannot
   start; existing records are never silently discarded. History UI shows the
   latest 50; the authenticated API supports up to 500 per request. Bulk export
-  and a separately confirmed history-clear workflow are not in this beta.
+  and a separately confirmed history-clear workflow are not available.
 - This is **household-shared data**, not a private medical chart. Native entity
   permissions are enforced for authenticated commands/history. Other authorised
   Home Assistant users, administrators, Recorder and backups may retain data.
   Hiding a sidebar entry does not make its records private.
-- This beta is English-only. Localization structure is supplied.
+- The integration is English-only. Localization structure is supplied.
 
-## Installation — beta testing
+## Installation
 
 The approved repository is
 [`DaFern/ha-contraction-tracker`](https://github.com/DaFern/ha-contraction-tracker).
@@ -139,7 +139,7 @@ Release preparation and catalog submission are separate steps. Follow the
 For a test installation:
 
 1. Back up Home Assistant.
-2. Download the beta source or release archive and copy only
+2. Download the source or release archive and copy only
    `custom_components/contraction_tracker` into the instance's `custom_components`
    directory. Do not copy the project root. Release ZIPs contain that full path.
 3. **Restart Home Assistant** to load new integration code.
