@@ -81,7 +81,9 @@ def onboard():
     api("/api/onboarding/analytics", {})
     api("/api/onboarding/integration", {"client_id": base + "/", "redirect_uri": base + "/"})
     assert api("/api/config")["version"] == version
-    assert "marketplace" in api("/api/config")["components"]
+    wait_until(lambda: "marketplace" in api("/api/config")["components"], "Marketplace startup")
+    wait_until(lambda: any(e["domain"] == "marketplace" and e["state"] == "loaded"
+                           for e in api("/api/config/config_entries/entry")), "Marketplace entry")
     return auth
 
 
