@@ -147,7 +147,10 @@ def marketplace(browser):
     files = [f for f in folder.rglob("*") if f.is_file() and "__pycache__" not in f.parts]
     assert len(files) == 27 and all((config / f).read_bytes() == f.read_bytes() for f in files)
     print("PASS: all 27 installed files match the accepted release")
-    page.get_by_text("I understand the medical", exact=False).first.click()
+    switches = page.locator("ha-selector-boolean ha-switch:visible")
+    expect(switches).to_have_count(2)
+    expect(switches.last).to_contain_text("I understand the medical")
+    switches.last.click()
     page.get_by_text("Submit", exact=True).last.click()
     attrs = wait_until(session, "setup via UI", 30)
     page.set_viewport_size({"width": 390, "height": 844})
@@ -193,8 +196,16 @@ with tempfile.TemporaryDirectory() as directory, sync_playwright() as pw:
         first = current()["last_record"]
         assert first["intensity"] == "Mild" and first["duration"] > 0
         print("PASS: browser recording and rating")
-        page.wait_for_timeout(2000)
+        # Let the clock advance so the example shows an actual start-to-start interval.
+        page.wait_for_timeout(140000)
+        press("start", "active")
+        page.wait_for_timeout(46000)
+        press("stop", "rate")
+        press("Moderate", "rest")
+        expect(page.locator("tr[data-edit]")).to_have_count(2)
         expect(button("start")).to_be_enabled()
+        page.wait_for_timeout(2000)
+        page.locator("contraction-tracker-panel .page").evaluate("el => el.scrollTop = 0")
         page.screenshot(path="tracker-phone.png")
         browser.close()
     except Exception:
