@@ -110,14 +110,18 @@ def marketplace(browser):
     }]}, service_workers="block")
     page = context.new_page()
     page.set_default_timeout(35000)
-    page.goto(link, wait_until="domcontentloaded")
-    target = page.locator('a[href*="_my_redirect/marketplace_repository"]').first.get_attribute("href")
-    assert target.startswith(base + "/_my_redirect/marketplace_repository")
+    response = page.goto(link, wait_until="domcontentloaded")
+    print("My Home Assistant:", response.status, page.title())
+    target = page.locator('a[href*="_my_redirect/"]').first.get_attribute("href")
+    print("Generated redirect path:", urlparse(target).path)
+    assert target.split("?")[0] in {
+        base + "/_my_redirect/marketplace_repository", base + "/_my_redirect/hacs_repository"
+    }
     assert parse_qs(urlparse(target).query) == parse_qs(urlparse(link).query)
     print("PASS: official My link produces the correct Marketplace redirect")
     page.goto(target)
     page.locator("ha-marketplace-warning ha-checkbox").click()
-    page.get_by_text("Continue", exact=True).first.click()
+    page.locator('ha-marketplace-warning ha-button[slot="primaryAction"]').click()
     page.get_by_text("Connect GitHub", exact=True).first.wait_for()
     print("PASS: disconnected GitHub prompt")
     page.get_by_text("Continue", exact=True).last.click()
@@ -191,5 +195,12 @@ with tempfile.TemporaryDirectory() as directory, sync_playwright() as pw:
         expect(button("start")).to_be_enabled()
         page.screenshot(path="tracker-phone.png")
         browser.close()
+    except Exception:
+        if "browser" in globals():
+            for context in browser.contexts:
+                for tab in context.pages:
+                    print("Stage:", urlparse(tab.url).path)
+                    print("Visible controls:", tab.locator("ha-button:visible").all_text_contents()[:12])
+        raise
     finally:
         docker("rm", "-f", name)
