@@ -125,11 +125,11 @@ def marketplace(browser):
     page.get_by_text("Connect GitHub", exact=True).first.wait_for()
     print("PASS: disconnected GitHub prompt")
     page.get_by_text("Continue", exact=True).last.click()
-    page.wait_for_function("""async () => {
+    wait_until(lambda: page.evaluate("""async () => {
         const hass = document.querySelector("home-assistant").hass;
-        try { return (await hass.callWS({type:"marketplace/info"})).github_connected; }
+        try { return (await hass.callWS({type:"marketplace/info"})).github_connected === true; }
         catch { return false; }
-    }""", polling=1000)
+    }"""), "Marketplace entry reload after GitHub grant", 30)
     print("PASS: connected using read-only CI grant")
     page.goto(target)
     page.get_by_text("Add custom repository", exact=True).first.wait_for()
