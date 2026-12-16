@@ -205,7 +205,10 @@ with tempfile.TemporaryDirectory() as directory, sync_playwright() as pw:
         expect(page.locator("tr[data-edit]")).to_have_count(2)
         expect(button("start")).to_be_enabled()
         page.wait_for_timeout(2000)
-        page.locator("contraction-tracker-panel .page").evaluate("el => el.scrollTop = 0")
+        page.locator("contraction-tracker-panel .page").evaluate(
+            "el => el.scrollIntoView({block:'start', behavior:'instant'})")
+        expect(page.locator("[data-timer]")).to_be_in_viewport(ratio=1)
+        expect(page.locator("tr[data-edit]").last).to_be_in_viewport(ratio=1)
         page.screenshot(path="tracker-phone.png")
         browser.close()
     except Exception:
