@@ -1,0 +1,42 @@
+name: ZIP acceptance
+on:
+  push:
+    branches: ["ci/acceptance-0.5.0"]
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        ha: ["2026.11.0", "2026.11.3"]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Verify release inputs
+        run: |
+          git diff --exit-code c5690d872e1ab198a8e1e1ff33f122337848cdb1 HEAD -- custom_components tools
+          python tools/build_release.py
+          curl --fail --location --retry 3 -o dist/beta.zip https://github.com/DaFern/ha-contraction-tracker/releases/download/v0.5.0b2/contraction_tracker-0.5.0b2.zip
+          sha256sum -c <<'EOF'
+          ea50eac9986dec08a1ccce8ebc09ff49eb2d7e960b338c717c4811dac0287722  dist/contraction_tracker-0.5.0.zip
+          4a2c97d40afa0313295ad9d418f789947cac614e037163b38065c2790cb21431  dist/beta.zip
+          EOF
+      - name: Prepare disposable runtime
+        id: inputs
+        run: |
+          python -m pip install playwright requests
+          python -m playwright install chromium --only-shell
+          docker pull ghcr.io/home-assistant/home-assistant:${{ matrix.ha }}
+      - name: Clean install
+        run: python -u tests/acceptance/zip_acceptance.py ${{ matrix.ha }} clean
+      - name: In-place beta 2 upgrade
+        if: ${{ !cancelled() && steps.inputs.outcome == 'success' }}
+        run: python -u tests/acceptance/zip_acceptance.py ${{ matrix.ha }} upgrade
