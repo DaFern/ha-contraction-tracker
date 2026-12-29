@@ -1,6 +1,8 @@
+import asyncio
 from copy import deepcopy
 import importlib
 import unittest
+from unittest.mock import AsyncMock, patch
 
 from tests.support import model, manager, notifications
 from tests.unit.test_guidance import recorded
@@ -149,7 +151,8 @@ class LocationRefreshTests(unittest.IsolatedAsyncioTestCase):
         async def notify(view):
             sent.append(view)
         tracker = manager.Tracker(state, save, notify, lambda: now[0],
-                                  lambda settings, stamp: location.resolve(settings, states, stamp))
+                                  lambda settings, stamp: location.resolve(settings, states, stamp),
+                                  monotonic=lambda: now[0])
         before = deepcopy(tracker._state)
         await tracker.refresh_location()
         self.assertEqual(sent[-1]["location"]["location"], "hospital")
@@ -161,3 +164,133 @@ class LocationRefreshTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(saved, [])
         self.assertEqual(tracker._state, before)
         self.assertEqual(tracker.location_references(), {"person.patient", "zone.home", "zone.hospital"})
+
+
+class LocationNotificationTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.now = 10000
+        self.states = entities(self.now)
+        self.gps = self.states["device_tracker.patient"]
+        self.sent = []
+
+    def tracker(self, cleanup=None):
+        disk = automatic(recorded([]))
+
+        async def save(value):
+            nonlocal disk
+            disk = value
+
+        async def readback():
+            return disk
+
+        async def notify(view):
+            self.sent.append((self.now, view))
+
+        return manager.Tracker(
+            disk, save, notify, lambda: self.now,
+            lambda settings, stamp: location.resolve(settings, self.states, stamp),
+            readback, cleanup=cleanup, monotonic=lambda: self.now,
+        )
+
+    async def test_alternating_fixes_are_bounded_and_tick_sends_latest_only(self):
+        tracker = self.tracker()
+        await tracker.tick(startup=True)
+        self.assertEqual(self.sent, [])
+        await tracker.refresh_notification()
+        initial = tracker.view()
+        self.sent.clear()
+        for i in range(1, 721):
+            self.now += 5
+            self.gps["reported"] = self.now
+            self.gps["attributes"]["gps_accuracy"] = 101 if i % 2 else 10
+            await tracker.refresh_location()
+            if i % 12 == 0:
+                await tracker.tick()
+        self.assertEqual(len(self.sent), 4)
+        self.assertEqual(self.sent[0][0], 10005)
+        self.assertTrue(all(b[0] - a[0] >= 900 for a, b in zip(self.sent, self.sent[1:])))
+        self.assertEqual(tracker.view()["k"], initial["k"])
+        self.assertEqual(tracker.history(), [])
+
+        # A different final fix arrives during the cooldown, then GPS goes quiet.
+        self.gps["attributes"].update(latitude=1, longitude=1)
+        await tracker.refresh_location()
+        self.assertEqual(tracker.view()["location"]["location"], "home")
+        self.assertEqual(len(self.sent), 4)
+        self.now += 60
+        await tracker.tick()
+        self.assertEqual(self.sent[-1][1]["location"]["location"], "home")
+        self.now += 60
+        await tracker.tick()
+        self.assertEqual(len(self.sent), 5)
+
+    async def test_cleanup_timeout_does_not_replay_submitted_card(self):
+        async def slow_clear(view):
+            await asyncio.Event().wait()
+
+        tracker = self.tracker(slow_clear)
+        # Expire the real timeout at the first suspension, during cleanup.
+        timeout = asyncio.timeout
+        with patch.object(asyncio, "timeout", lambda seconds: timeout(0)):
+            await tracker.refresh_notification()
+        self.assertTrue(tracker.notification_failed)
+        for _ in range(60):
+            self.now += 60
+            self.gps["reported"] = self.now
+            await tracker.refresh_location()
+            await tracker.tick()
+        self.assertEqual(len(self.sent), 1)
+
+    async def test_failed_main_submission_backs_off_and_recovers_latest_fix(self):
+        tracker = self.tracker()
+        original = tracker._notify
+        broken = AsyncMock(side_effect=RuntimeError("synthetic send failure"))
+        tracker._notify = broken
+        await tracker.refresh_notification()
+        for _ in range(14):
+            self.now += 60
+            await tracker.refresh_location()
+            await tracker.tick()
+        self.assertEqual(broken.await_count, 1)
+        self.assertTrue(tracker.notification_failed)
+        self.now += 60
+        await tracker.tick()
+        self.assertEqual(broken.await_count, 2)
+        tracker._notify = original
+        self.now += 900
+        await tracker.tick()
+        self.assertFalse(tracker.notification_failed)
+        self.assertEqual(self.sent[-1][1]["location"]["location"], "uncertain")
+
+    async def test_cooldown_is_per_tracker_and_never_gates_controls_or_warning(self):
+        tracker, other = self.tracker(), self.tracker()
+        for item in (tracker, other):
+            await item.refresh_notification()
+        self.sent.clear()
+        self.gps["attributes"]["gps_accuracy"] = 101
+        for item in (tracker, other):
+            await item.refresh_location()
+        self.assertEqual(len(self.sent), 2)
+        self.gps["attributes"]["gps_accuracy"] = 10
+        await tracker.refresh_location()
+        self.assertEqual(len(self.sent), 2)
+        await tracker.command("start", tracker.view()["k"])
+        self.assertEqual(self.sent[-1][1]["location"]["location"], "hospital")
+        tracker.long_warning_notify = AsyncMock()
+        identity, _ = tracker.long_warning_schedule()
+        self.now += 121
+        await tracker.check_long_contraction(identity)
+        tracker.long_warning_notify.assert_awaited_once()
+        await tracker.command("stop", tracker.view()["k"])
+        await tracker.command("Mild", tracker.view()["k"])
+        await tracker.command("movement", tracker.view()["movement"]["k"])
+        await tracker.refresh_notification()
+        await tracker.command("end", tracker.view()["k"])
+        self.assertEqual([v["p"] for _, v in self.sent[2:]],
+                         ["active", "rate", "rest", "rest", "rest", "off"])
+        await other.shutdown()
+        self.now += 1200
+        for item in (tracker, other):
+            await item.refresh_location()
+            await item.tick()
+        self.assertEqual(len(self.sent), 9)

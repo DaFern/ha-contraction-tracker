@@ -261,6 +261,48 @@ async def test_options_flow_reloads_target_and_retains_records_with_private_phon
     assert main[-1]["data"]["tag"] == f"contraction_tracker_{entry.entry_id}"
 
 
+async def test_automatic_restore_and_failed_clear_do_not_replay_card(hass):
+    calls = []
+    fail_clear = False
+
+    async def phone(call):
+        calls.append(call.data["message"])
+        if fail_clear and calls[-1] == "clear_notification":
+            raise RuntimeError("Synthetic cleanup failure")
+
+    hass.services.async_register("notify", "mobile_app_location_test", phone)
+    entry = await setup_entry(hass, notification="notify.mobile_app_location_test")
+    await command(hass, entry, "show")
+    tracker = entry.runtime_data.tracker
+    await tracker.configure_guidance(
+        tracker.view()["guidance"]["k"], "home", 300, mode="automatic",
+        person="person.synthetic", home="zone.home", hospitals=["zone.synthetic"],
+    )
+    calls.clear()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert sum(message != "clear_notification" for message in calls) == 1
+
+    tracker = entry.runtime_data.tracker
+    calls.clear()
+    fail_clear = True
+    # Change the location on a control send so a stale baseline would cause retries.
+    tracker._location_provider = lambda settings, now: {
+        "location": "home", "source": "automatic", "label": "Home zone · automatic",
+    }
+    await command(hass, entry, "start")
+    assert tracker.notification_failed
+    for _ in range(5):
+        await tracker.refresh_location()
+        await tracker.tick()
+    assert len(calls) == 2
+    assert calls[0] != "clear_notification" and calls[1] == "clear_notification"
+    fail_clear = False
+    await command(hass, entry, "notify")
+    assert not tracker.notification_failed
+    assert sum(message != "clear_notification" for message in calls) == 2
+
+
 async def test_multiple_entries_keep_history_and_module_panel_leases_independent(hass):
     first = await setup_entry(hass, "Synthetic first")
     second = await setup_entry(hass, "Synthetic second")
@@ -384,12 +426,14 @@ async def test_idle_notification_survives_reload_and_phone_start_or_close(hass, 
     await command(hass, entry, "Mild")
     before = deepcopy(await stored(hass, entry))
     # Reload is the startup/downtime path: reconcile before exposing controls.
+    calls.clear()
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     ended = await stored(hass, entry)
     assert ended["idle_ended"] and ended["p"] == "off"
     assert ended["records"] == before["records"]
     main = [call for call in calls if call.get("message") != "clear_notification"]
+    assert len(main) == 1
     assert "Recording ended after inactivity" in main[-1]["message"]
     assert main[-1]["data"]["persistent"]
     assert not main[-1]["data"]["chronometer"]

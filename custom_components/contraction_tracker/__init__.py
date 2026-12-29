@@ -202,6 +202,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                                      settings.get(CONF_PUBLIC, False), entry.title)
         await hass.services.async_call("notify", service.removeprefix("notify."),
                                        payload, blocking=True)
+
+    async def cleanup(view):
+        service = settings.get(CONF_NOTIFY, "none")
+        if service == "none":
+            return
         for tag in ([f"contraction_tracker_rating_{entry.entry_id}"] if view["p"] != "rate" else []) + (
             [f"contraction_tracker_movement_{entry.entry_id}"] if not view["movement"]["enabled"] or not view["movement"]["last_alert"] else []
         ) + long_warning_cleanup_tags(view, entry.entry_id):
@@ -241,12 +246,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             ).async_load()
         if isinstance(data, dict) and type(data.get("schema")) is int and data["schema"] in (1, 2, 3, 4, 5, 6, 7):
             data = await verified_save(load_state(data), store.async_save, readback)
-        tracker = Tracker(data, store.async_save, notify, location_provider=location_provider, readback=readback)
+        tracker = Tracker(data, store.async_save, notify, location_provider=location_provider,
+                          readback=readback, cleanup=cleanup)
         # Reconcile elapsed downtime before exposing controls or old rest timers.
         startup_activity = []
         remove_startup_listener = tracker.subscribe_activity(startup_activity.append)
         try:
-            await tracker.tick()
+            # Restore the reconciled card once, after setup.
+            await tracker.tick(startup=True)
         finally:
             remove_startup_listener()
         if tracker.persistence_uncertain:

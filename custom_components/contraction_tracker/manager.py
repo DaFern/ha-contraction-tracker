@@ -14,6 +14,9 @@ from .activity import operation_activity
 
 _LOGGER = logging.getLogger(__name__)
 
+# Only automatic location refreshes share this per-entry cooldown.
+LOCATION_PUSH_INTERVAL = 15 * 60
+
 
 class PersistenceError(RuntimeError):
     """The save was not verified and must not be presented as recorded."""
@@ -36,14 +39,18 @@ async def verified_save(candidate, save, readback):
 class Tracker:
     """One serialized entry. Never roll back a saved contraction on push failure."""
 
-    def __init__(self, data, save, notify, clock=time.time, location_provider=None, readback=None):
+    def __init__(self, data, save, notify, clock=time.time, location_provider=None, readback=None,
+                 *, cleanup=None, monotonic=time.monotonic):
         self._state = load_state(data)
         self._save = save
         self._readback = readback
         self.import_uncertain = False
         self.persistence_uncertain = False
         self._notify = notify
+        self._cleanup = cleanup
         self._clock = clock
+        self._monotonic = monotonic
+        self._next_location_push = 0
         self._location_provider = location_provider
         self._last_location = None
         self._lock = asyncio.Lock()
@@ -119,18 +126,30 @@ class Tracker:
             except Exception:  # UI subscriber failure must not undo a durable write.
                 _LOGGER.warning("A tracker state subscriber failed")
 
+    async def _submit(self, view):
+        try:
+            await self._notify(view)
+        except (Exception, asyncio.CancelledError):
+            # Includes cancellation by the enclosing timeout. A GPS event
+            # must not immediately retry a failed command or restore send.
+            self._next_location_push = self._monotonic() + LOCATION_PUSH_INTERVAL
+            raise
+        # Submission is not delivery. A failed/slow clear must not replay the card.
+        self._last_location = view["location"]
+        if self._cleanup is not None:
+            await self._cleanup(view)
+
     async def _push(self):
         if self.persistence_uncertain or self.import_uncertain:
             return  # Never send actionable controls based on unverified state.
         try:
             view = self.view()
             async with asyncio.timeout(10):
-                await self._notify(view)
-            self._last_location = view["location"]
+                await self._submit(view)
             self.notification_failed = False
         except Exception:  # Do not log private payloads, tokens or service exceptions.
             self.notification_failed = True
-            _LOGGER.warning("Notification delivery failed; saved timings were retained")
+            _LOGGER.warning("Notification submission or cleanup failed; saved timings were retained")
         self._publish()
 
     async def command(self, command, token="", received=None):
@@ -244,28 +263,36 @@ class Tracker:
             if self.closed or self.persistence_uncertain or self.import_uncertain:
                 return
             self._publish()
-            if self._state["p"] != "off" and self.view()["location"] != self._last_location:
-                await self._push()
+            await self._refresh_location_card()
+
+    async def _refresh_location_card(self):
+        """Caller holds the lock. Events and minute ticks sample the latest fix."""
+        if self._state["p"] == "off" or self._state["guidance"]["mode"] != "automatic":
+            return
+        now = self._monotonic()
+        if now < self._next_location_push or self.view()["location"] == self._last_location:
+            return
+        self._next_location_push = now + LOCATION_PUSH_INTERVAL
+        await self._push()
 
     def location_references(self):
         settings = self._state["guidance"]
         return ({settings["person"], settings["home"], *settings["hospitals"]}
                 if settings["mode"] == "automatic" else set())
 
-    async def tick(self):
+    async def tick(self, *, startup=False):
         """Age rolling-hour data without sending a push every minute."""
         async with self._operation():
             if self.closed or self.persistence_uncertain or self.import_uncertain:
                 return
             try:
-                await self._expire_idle(int(self._clock()))
+                await self._expire_idle(int(self._clock()), notify=not startup)
             except PersistenceError:
                 _LOGGER.warning("Idle-session closure could not be verified; controls are blocked")
                 return
             self._publish()
-            if self._state["guidance"]["mode"] == "automatic" and self._state["p"] != "off":
-                if self.view()["location"] != self._last_location:
-                    await self._push()
+            if not startup:
+                await self._refresh_location_card()
             now = int(self._clock())
             if reminder_due(self._state, now) and self.warning_notify is not None:
                 try:
@@ -281,7 +308,7 @@ class Tracker:
                     _LOGGER.warning("Optional movement logging reminder could not be confirmed")
                 self._publish()
 
-    async def _expire_idle(self, now):
+    async def _expire_idle(self, now, *, notify=True):
         """Caller holds the lock; publish/notify only after verified persistence."""
         candidate = expire_idle(self._state, now)
         if candidate != self._state:
@@ -290,7 +317,8 @@ class Tracker:
             self._record_activity(before, "inactivity", now)
             self.restored = False
             self._publish()
-            await self._push()
+            if notify:
+                await self._push()
 
     async def refresh_notification(self):
         await self.command("notify")
@@ -353,7 +381,7 @@ class Tracker:
         async with self._lock:
             try:
                 async with asyncio.timeout(3):
-                    await self._notify({**self.view(), "p": "off", "idle_ended": False})
+                    await self._submit({**self.view(), "p": "off", "idle_ended": False})
             except Exception:
                 _LOGGER.warning("Notification cleanup could not be confirmed")
             self._listeners.clear()
