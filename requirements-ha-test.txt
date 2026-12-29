@@ -3,3 +3,5 @@
 # Do not install alongside the retired pytest-homeassistant-custom-component.
 pytest-homeassistant>=2026.11.0,<2026.12.0
 pytest-timeout==2.4.0
+# Match both HA 2026.11 Bluetooth manifests; the test fixture patches recover_adapter.
+habluetooth==7.1.2
